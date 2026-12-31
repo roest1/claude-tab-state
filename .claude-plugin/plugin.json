@@ -1,0 +1,9 @@
+{
+  "name": "tab-state",
+  "version": "1.0.0",
+  "description": "Says what a Claude Code session is doing (asking, waiting for permission, done, background work left) to its terminal tab and in a small file.",
+  "author": { "name": "Riley Oest", "url": "https://github.com/roest1" },
+  "repository": "https://github.com/roest1/claude-tab-state",
+  "license": "MIT",
+  "keywords": ["wezterm", "terminal", "status", "tabs"]
+}

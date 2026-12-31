@@ -1,0 +1,39 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Lint
+        run: shellcheck --severity=warning tab-state test.sh
+      - name: Each event says the right thing
+        run: ./test.sh
+      - name: No absolute home paths
+        run: |
+          if git grep -nIE '(/home/|/Users/)[A-Za-z][A-Za-z0-9._-]*' -- . ':!.github/workflows/ci.yml' | grep -v '/home/you/'; then
+            echo "Use \$HOME or ~ instead of an absolute home path."; exit 1
+          fi
+
+  # The one required check. A skipped job counts as passing, so this runs always.
+  ci-ok:
+    name: ci ok
+    if: always()
+    needs: [test]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          [ "${{ needs.test.result }}" = success ] || { echo "test: ${{ needs.test.result }}"; exit 1; }

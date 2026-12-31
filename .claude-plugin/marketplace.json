@@ -1,0 +1,12 @@
+{
+  "name": "roest1",
+  "description": "Claude Code plugins by roest1",
+  "owner": { "name": "Riley Oest", "url": "https://github.com/roest1" },
+  "plugins": [
+    {
+      "name": "tab-state",
+      "source": "./",
+      "description": "Says what a Claude Code session is doing to its terminal tab and in a small file."
+    }
+  ]
+}

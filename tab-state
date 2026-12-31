@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# tab-state <event>, with the hook's JSON on stdin. What is this Claude Code session doing?
+#
+# hooks/hooks.json calls it, and README.md has what each state means. It says the state twice:
+#
+#   the file  $XDG_RUNTIME_DIR/claude-tab-state/<session id>, for other programs
+#   the tab   the user var `agent_state` (OSC 1337 SetUserVar), for the terminal's own config
+#
+# Only bash and coreutils, because it runs where the session does, and a server may have no jq.
+# It prints nothing and always exits 0: Claude reads what some hooks print, and a Stop hook that
+# exits 2 keeps the turn from ending.
+exec 2>/dev/null
+trap 'exit 0' EXIT
+
+# Not $(</dev/stdin): Claude Code's end is a socket, which cannot be opened by name. Not `read`,
+# which takes a byte at a time: a prompt can be a megabyte.
+input=$(cat)
+
+# The first match is the event's own. A tool's input can hold the same key, but comes later, and
+# inside a text the quote after the name is written \" and does not match.
+id=
+[[ "$input" =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([A-Za-z0-9-]+)\" ]] && id=${BASH_REMATCH[1]}
+
+# Never /tmp instead: anyone on the machine could have made the folder there first.
+run=${XDG_RUNTIME_DIR:-/run/user/$UID}
+file=
+[[ -n "$id" && -d "$run" && -O "$run" ]] && file=$run/claude-tab-state/$id
+last=
+[[ -n "$file" && -f "$file" ]] && last=$(<"$file")
+
+keep=
+case "${1-}" in
+asking | waiting) state=$1 ;;
+# Some seconds into any wait, a question too, and it calls both a permission prompt (2.1.358).
+reminder) [[ "$last" != asking ]] || exit; state=waiting ;;
+stop)
+  state=complete
+  # Asked of the event and not counted from SubagentStart and SubagentStop: the count is wrong
+  # from the first subagent that is interrupted. `session_crons` does not count, or a /loop
+  # would be "background" for as long as it lives.
+  [[ "$input" =~ \"background_tasks\"[[:space:]]*:[[:space:]]*\[[[:space:]]*\{ ]] && state=background
+  ;;
+ended) state=complete ;;
+# About a minute after a turn. By then an open question can only be one that ended unseen.
+idle) case "$last" in asking | waiting) state=complete ;; *) exit ;; esac ;;
+prompt) state= ;;
+# The tab may still show the session before this one, and a resumed session has a state already.
+start) state=$last keep=1 ;;
+*) exit ;;
+esac
+
+if [[ -n "$file" && -z "$keep" ]]; then
+  # Moved into place: a reader that came between would find an empty file, which means running.
+  # shellcheck disable=SC2174 # The mode is for the last folder only, and the others exist.
+  mkdir -p -m 700 "${file%/*}" && printf '%s' "$state" >"$file.$$" && mv -f "$file.$$" "$file"
+fi
+
+# A hook has no terminal of its own, so /dev/tty fails here. Claude Code does, and it is this
+# script's parent, because hooks.json starts it without a shell between them. No further up than
+# that: a `claude -p` that Claude itself runs would otherwise paint the tab of the outer one.
+tty=${CLAUDE_TAB_TTY:-/proc/$PPID/fd/1}
+# A character device first, so that `claude -p >answer.txt` never has its file opened.
+[[ -c "$tty" ]] && exec 3>"$tty" && [[ -t 3 ]] &&
+  printf '\033]1337;SetUserVar=agent_state=%s\007' "$(printf '%s' "$state" | base64 -w0)" >&3
